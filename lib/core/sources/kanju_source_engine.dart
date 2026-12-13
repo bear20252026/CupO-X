@@ -332,10 +332,10 @@ class KanjuSourceEngine {
 
   Future<dynamic> _signedGet(
     Uri origin,
-    String path,
-    Map<String, String>? query, {
+    String path, [
+    Map<String, String>? query,
     bool reloginAllowed = true,
-  }) async {
+  ]) async {
     await _ensureSession(origin);
     final pathWithQuery = _buildPathWithQuery(path, query);
     final decoded = await _performGet(origin, pathWithQuery);
