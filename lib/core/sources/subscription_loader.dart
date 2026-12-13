@@ -302,6 +302,8 @@ class SubscriptionLoader {
           return SiteType.cmsXml;
         case 'panHtml':
           return SiteType.panHtml;
+        case 'kanju':
+          return SiteType.kanju;
       }
     }
 

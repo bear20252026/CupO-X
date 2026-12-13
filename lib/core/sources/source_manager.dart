@@ -15,6 +15,7 @@ import '../utils/http_client.dart';
 import '../utils/poster_url_sanitizer.dart';
 import '../utils/title_cleaner.dart';
 import 'cms_source_engine.dart';
+import 'kanju_source_engine.dart';
 import 'douban_discovery_engine.dart';
 import 'live_engine.dart';
 import 'pan_site_engine.dart';
@@ -30,6 +31,7 @@ class SourceManager extends ChangeNotifier {
     required this.storage,
     HttpClient? httpClient,
     CmsSourceEngine? cmsEngine,
+    KanjuSourceEngine? kanjuEngine,
     PanSiteEngine? panSiteEngine,
     PanResolver? panResolver,
     SubscriptionLoader? subscriptionLoader,
@@ -40,6 +42,7 @@ class SourceManager extends ChangeNotifier {
     UpdateService? updateService,
   }) : _http = httpClient ?? HttpClient() {
     _cmsEngine = cmsEngine ?? CmsSourceEngine(httpClient: _http);
+    _kanjuEngine = kanjuEngine ?? KanjuSourceEngine(httpClient: _http);
     _panResolver = panResolver ??
         PanResolver(
           storage: storage,
@@ -65,6 +68,7 @@ class SourceManager extends ChangeNotifier {
   final StorageService storage;
   final HttpClient _http;
   late final CmsSourceEngine _cmsEngine;
+  late final KanjuSourceEngine _kanjuEngine;
   late final PanSiteEngine _panSiteEngine;
   late final PanResolver _panResolver;
   late final SubscriptionLoader _subscriptionLoader;
@@ -490,6 +494,8 @@ class SourceManager extends ChangeNotifier {
       final HomePageData fresh;
       if (DoubanDiscoveryEngine.isDoubanSiteKey(site.key)) {
         fresh = await _doubanDiscovery.fetchHome();
+      } else if (site.type == SiteType.kanju) {
+        fresh = await _kanjuEngine.fetchHome(site);
       } else if (site.type == SiteType.panHtml) {
         fresh = await _panSiteEngine.fetchHome(site);
       } else {
@@ -541,6 +547,9 @@ class SourceManager extends ChangeNotifier {
         filters: filters,
       );
     }
+    if (site.type == SiteType.kanju) {
+      return _kanjuEngine.fetchCategory(site, typeId, page: page);
+    }
     if (site.type == SiteType.panHtml) {
       return _panSiteEngine.fetchCategory(
         site,
@@ -567,9 +576,11 @@ class SourceManager extends ChangeNotifier {
     final site = _findSiteByKey(item.siteKey);
     VodItem detailed = item;
     if (site != null) {
-      final fetched = site.type == SiteType.panHtml
-          ? await _panSiteEngine.fetchDetail(site, item.id)
-          : await _cmsEngine.fetchDetail(site, item.id);
+      final fetched = site.type == SiteType.kanju
+          ? await _kanjuEngine.fetchDetail(site, item.id)
+          : site.type == SiteType.panHtml
+              ? await _panSiteEngine.fetchDetail(site, item.id)
+              : await _cmsEngine.fetchDetail(site, item.id);
       if (fetched != null) {
         detailed = fetched.copyWith(
           posterUrl:
@@ -605,8 +616,24 @@ class SourceManager extends ChangeNotifier {
     return detailed.copyWith(playSources: expandedSources);
   }
 
-  Future<PlayableStream> resolveEpisodeStream(PlayEpisode episode) {
+  Future<PlayableStream> resolveEpisodeStream(PlayEpisode episode) async {
+    final kanju = KanjuSourceEngine.parseEpisodeUrl(episode.url);
+    if (kanju != null) {
+      final (siteKey, token) = kanju;
+      final site = _findSiteByKey(siteKey) ?? _firstKanjuSite();
+      if (site == null) {
+        throw StateError('看剧AI源不存在或已被移除');
+      }
+      return _kanjuEngine.resolveEpisodeStream(site, token);
+    }
     return _panResolver.resolvePlayableStream(episode);
+  }
+
+  SiteConfig? _firstKanjuSite() {
+    for (final s in _sites) {
+      if (s.type == SiteType.kanju && s.enabled) return s;
+    }
+    return null;
   }
 
   Future<List<LiveGroup>> loadLivePlaylist(LiveSourceConfig source) async {
@@ -689,9 +716,11 @@ class SourceManager extends ChangeNotifier {
             if (nextIndex >= batch.length) return;
             final site = batch[nextIndex++];
             try {
-              final rawItems = await (site.type == SiteType.panHtml
-                      ? _panSiteEngine.search(site, kw)
-                      : _cmsEngine.search(site, kw))
+              final rawItems = await (site.type == SiteType.kanju
+                      ? _kanjuEngine.search(site, kw)
+                      : site.type == SiteType.panHtml
+                          ? _panSiteEngine.search(site, kw)
+                          : _cmsEngine.search(site, kw))
                   .timeout(const Duration(seconds: 10));
               final items = backfillMissingPostersInItems(
                 rawItems,

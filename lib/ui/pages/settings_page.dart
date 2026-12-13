@@ -2255,6 +2255,7 @@ class _AddSiteDialogState extends State<_AddSiteDialog> {
                   (SiteType.panHtml, '网盘目录站 (panHtml)'),
                   (SiteType.cmsJson, '苹果 CMS JSON'),
                   (SiteType.cmsXml, '苹果 CMS XML'),
+                  (SiteType.kanju, '看剧AI (KANJU)'),
                 ])
                   ChoiceChip(
                     label: Text(entry.$2),
